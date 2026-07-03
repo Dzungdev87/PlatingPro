@@ -7,6 +7,7 @@ export const MONTHS = [
   { label: 'April 2026',    tab: '4.26', gid: '1293074337', month: 4 },
   { label: 'May 2026',      tab: '5.26', gid: '1042126993', month: 5 },
   { label: 'June 2026',     tab: '6.26', gid: '1385321975', month: 6 },
+  { label: 'July 2026',     tab: '7.26', gid: '301817315',  month: 7 },
 ];
 
 export const PLATING_LINES = [
