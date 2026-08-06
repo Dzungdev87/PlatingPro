@@ -1,5 +1,4 @@
-import { fetchProductionData } from '@/lib/googleSheets';
-import { MONTHS } from '@/lib/sheetConfig';
+import { fetchProductionData, fetchDynamicMonths } from '@/lib/googleSheets';
 import { NextResponse } from 'next/server';
 
 export const revalidate = 300; // 5 minutes
@@ -12,7 +11,8 @@ export async function GET(request) {
     return NextResponse.json({ error: 'Missing gid parameter' }, { status: 400 });
   }
 
-  const validGid = MONTHS.find(m => m.gid === gid);
+  const dynamicMonths = await fetchDynamicMonths();
+  const validGid = dynamicMonths.find(m => m.gid === String(gid)) || /^\d+$/.test(gid);
   if (!validGid) {
     return NextResponse.json({ error: 'Invalid gid' }, { status: 400 });
   }

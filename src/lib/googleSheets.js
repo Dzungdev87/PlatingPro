@@ -1,4 +1,51 @@
-import { SPREADSHEET_ID, NG_CATEGORIES } from './sheetConfig';
+import { SPREADSHEET_ID, NG_CATEGORIES, MONTHS, parseTabToMonth } from './sheetConfig.js';
+
+/**
+ * Dynamically fetch all month tabs and their GIDs from Google Sheets HTML metadata.
+ */
+export async function fetchDynamicMonths() {
+  try {
+    const url = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/edit`;
+    const res = await fetch(url, { next: { revalidate: 300 } });
+    if (!res.ok) return MONTHS;
+
+    const html = await res.text();
+
+    const escapedRegex = /\\"(\d+)\\",\[\{\\"1\\":\[\[\d+,\d+,\\"([^"\\]+)\\"/g;
+    const rawRegex = /"(\d+)",\[\{"1":\[\[\d+,\d+,"([^"]+)"/g;
+
+    const discovered = new Map();
+
+    let match;
+    while ((match = escapedRegex.exec(html)) !== null) {
+      const gid = match[1];
+      const tab = match[2];
+      discovered.set(gid, parseTabToMonth(tab, gid));
+    }
+
+    while ((match = rawRegex.exec(html)) !== null) {
+      const gid = match[1];
+      const tab = match[2];
+      if (!discovered.has(gid)) {
+        discovered.set(gid, parseTabToMonth(tab, gid));
+      }
+    }
+
+    const monthList = Array.from(discovered.values()).filter(m => m.month > 0);
+
+    if (monthList.length === 0) return MONTHS;
+
+    monthList.sort((a, b) => {
+      if (a.year !== b.year) return a.year - b.year;
+      return a.month - b.month;
+    });
+
+    return monthList;
+  } catch (err) {
+    console.error('Error in fetchDynamicMonths:', err);
+    return MONTHS;
+  }
+}
 
 /**
  * Build the public CSV export URL for a given sheet GID.

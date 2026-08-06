@@ -27,13 +27,28 @@ const defaultFilters = {
   model: '',
 };
 
-export default function Dashboard({ initialData = [], initialGid = defaultMonth }) {
+export default function Dashboard({ initialData = [], initialGid = defaultMonth, initialMonths = MONTHS }) {
+  const [months, setMonths]         = useState(initialMonths);
   const [rawData, setRawData]       = useState(initialData);
   const [loading, setLoading]       = useState(initialData.length === 0);
   const [error, setError]           = useState(null);
   const [lastUpdated, setLastUpdated] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
   const [filters, setFilters]       = useState({ ...defaultFilters, selectedMonth: initialGid });
+
+  const fetchMonths = useCallback(async () => {
+    try {
+      const res = await fetch('/api/months');
+      if (res.ok) {
+        const json = await res.json();
+        if (json.months && Array.isArray(json.months) && json.months.length > 0) {
+          setMonths(json.months);
+        }
+      }
+    } catch (e) {
+      console.error('Failed to refresh months:', e);
+    }
+  }, []);
 
   const fetchData = useCallback(async (gid, silent = false) => {
     if (!silent) setLoading(true);
@@ -58,11 +73,14 @@ export default function Dashboard({ initialData = [], initialGid = defaultMonth 
     fetchData(filters.selectedMonth);
   }, [filters.selectedMonth, fetchData]);
 
-  // Auto-refresh every 5 minutes
+  // Auto-refresh data and month list every 5 minutes
   useEffect(() => {
-    const id = setInterval(() => fetchData(filters.selectedMonth, true), REFRESH_INTERVAL_MS);
+    const id = setInterval(() => {
+      fetchMonths();
+      fetchData(filters.selectedMonth, true);
+    }, REFRESH_INTERVAL_MS);
     return () => clearInterval(id);
-  }, [filters.selectedMonth, fetchData]);
+  }, [filters.selectedMonth, fetchData, fetchMonths]);
 
   const handleFilterChange = (patch) => {
     setFilters(prev => ({ ...prev, ...patch }));
@@ -87,9 +105,12 @@ export default function Dashboard({ initialData = [], initialGid = defaultMonth 
   const ngData    = useMemo(() => getNGSummary(filteredData), [filteredData]);
   const allModels = useMemo(() => getUniqueModels(rawData), [rawData]);
 
-  const currentMonth = MONTHS.find(m => m.gid === filters.selectedMonth);
+  const currentMonth = months.find(m => m.gid === filters.selectedMonth) || MONTHS.find(m => m.gid === filters.selectedMonth);
 
-  const handleManualRefresh = () => fetchData(filters.selectedMonth, true);
+  const handleManualRefresh = () => {
+    fetchMonths();
+    fetchData(filters.selectedMonth, true);
+  };
 
   const handleDayClick   = (day)   => handleFilterChange({ dateFrom: day, dateTo: day });
   const handleModelClick = (model) => handleFilterChange({ model });
@@ -136,7 +157,7 @@ export default function Dashboard({ initialData = [], initialGid = defaultMonth 
       </div>
 
       {/* ── Filters ── */}
-      <FilterBar filters={filters} onFilterChange={handleFilterChange} models={allModels} />
+      <FilterBar filters={filters} onFilterChange={handleFilterChange} models={allModels} months={months} />
 
       {error && <div className={styles.errorBox}>⚠ {error}</div>}
 

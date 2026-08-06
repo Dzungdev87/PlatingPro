@@ -4,7 +4,7 @@ import { MONTHS, PLATING_LINES } from '@/lib/sheetConfig';
 
 const SUPERVISORS = ['All', 'Đức', 'Cường'];
 
-export default function FilterBar({ filters, onFilterChange, models = [] }) {
+export default function FilterBar({ filters, onFilterChange, models = [], months = MONTHS }) {
   const { selectedMonth, supervisor, lines, dateFrom, dateTo, model } = filters;
 
   const toggleLine = (line) => {
@@ -34,7 +34,7 @@ export default function FilterBar({ filters, onFilterChange, models = [] }) {
           value={selectedMonth}
           onChange={e => onFilterChange({ selectedMonth: e.target.value })}
         >
-          {MONTHS.map(m => (
+          {months.map(m => (
             <option key={m.gid} value={m.gid}>{m.label}</option>
           ))}
         </select>
