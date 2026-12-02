@@ -5,26 +5,49 @@ import { LINE_COLORS } from '@/lib/sheetConfig';
 
 const PAGE_SIZE = 50;
 
-const COL_DEFS = [
-  { key: 'no',         label: 'No',         sortable: true },
-  { key: 'date',       label: 'Day',         sortable: true },
-  { key: 'supervisor', label: 'Supervisor',  sortable: true },
-  { key: 'model',      label: 'Model',       sortable: true },
-  { key: 'quantity',   label: 'Qty (pcs)',   sortable: true },
-  { key: 'line',       label: 'Line',        sortable: true },
-  { key: 'totalNG',    label: 'Total NG',    sortable: true },
-];
+export default function ProductionTable({
+  data = [],
+  lineColLabel = 'Line',
+  tableState,
+  onTableStateChange,
+}) {
+  const [localSearch, setLocalSearch] = useState('');
+  const [localSortKey, setLocalSortKey] = useState('no');
+  const [localSortDir, setLocalSortDir] = useState('asc');
+  const [localPage, setLocalPage] = useState(1);
 
-export default function ProductionTable({ data = [] }) {
-  const [search, setSearch]     = useState('');
-  const [sortKey, setSortKey]   = useState('no');
-  const [sortDir, setSortDir]   = useState('asc');
-  const [page, setPage]         = useState(1);
+  const search  = tableState ? tableState.search  : localSearch;
+  const sortKey = tableState ? tableState.sortKey : localSortKey;
+  const sortDir = tableState ? tableState.sortDir : localSortDir;
+  const page    = tableState ? tableState.page    : localPage;
+
+  const updateTable = (patch) => {
+    if (onTableStateChange) {
+      onTableStateChange(patch);
+    } else {
+      if ('search' in patch)  setLocalSearch(patch.search);
+      if ('sortKey' in patch) setLocalSortKey(patch.sortKey);
+      if ('sortDir' in patch) setLocalSortDir(patch.sortDir);
+      if ('page' in patch)    setLocalPage(patch.page);
+    }
+  };
+
+  const colDefs = useMemo(() => [
+    { key: 'no',         label: 'No',           sortable: true },
+    { key: 'date',       label: 'Day',          sortable: true },
+    { key: 'supervisor', label: 'Supervisor',   sortable: true },
+    { key: 'model',      label: 'Model',        sortable: true },
+    { key: 'quantity',   label: 'Qty (pcs)',    sortable: true },
+    { key: 'line',       label: lineColLabel,   sortable: true },
+    { key: 'totalNG',    label: 'Total NG',     sortable: true },
+  ], [lineColLabel]);
 
   const toggleSort = (key) => {
-    if (sortKey === key) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
-    else { setSortKey(key); setSortDir('asc'); }
-    setPage(1);
+    if (sortKey === key) {
+      updateTable({ sortDir: sortDir === 'asc' ? 'desc' : 'asc', page: 1 });
+    } else {
+      updateTable({ sortKey: key, sortDir: 'asc', page: 1 });
+    }
   };
 
   const filtered = useMemo(() => {
@@ -49,7 +72,8 @@ export default function ProductionTable({ data = [] }) {
   }, [filtered, sortKey, sortDir]);
 
   const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
-  const paged = sorted.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const safePage = Math.min(page, totalPages);
+  const paged = sorted.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   const SortIcon = ({ col }) => {
     if (sortKey !== col) return <span className={styles.sortIcon}>↕</span>;
@@ -66,9 +90,9 @@ export default function ProductionTable({ data = [] }) {
       <div className={styles.searchRow}>
         <input
           className={styles.searchInput}
-          placeholder="🔍 Search model, supervisor, line..."
+          placeholder={`🔍 Search model, supervisor, ${lineColLabel.toLowerCase()}...`}
           value={search}
-          onChange={e => { setSearch(e.target.value); setPage(1); }}
+          onChange={e => updateTable({ search: e.target.value, page: 1 })}
         />
         <span className={styles.count}>{filtered.length} records</span>
       </div>
@@ -77,7 +101,7 @@ export default function ProductionTable({ data = [] }) {
         <table className={styles.table}>
           <thead>
             <tr>
-              {COL_DEFS.map(col => (
+              {colDefs.map(col => (
                 <th key={col.key} onClick={() => col.sortable && toggleSort(col.key)}>
                   {col.label}{col.sortable && <SortIcon col={col.key} />}
                 </th>
@@ -113,22 +137,22 @@ export default function ProductionTable({ data = [] }) {
       </div>
 
       <div className={styles.pagination}>
-        <span>Page {page} of {totalPages}</span>
+        <span>Page {safePage} of {totalPages}</span>
         <div className={styles.pageButtons}>
-          <button className={styles.pageBtn} onClick={() => setPage(1)} disabled={page === 1}>«</button>
-          <button className={styles.pageBtn} onClick={() => setPage(p => p - 1)} disabled={page === 1}>‹</button>
+          <button className={styles.pageBtn} onClick={() => updateTable({ page: 1 })} disabled={safePage === 1}>«</button>
+          <button className={styles.pageBtn} onClick={() => updateTable({ page: safePage - 1 })} disabled={safePage === 1}>‹</button>
           {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-            const p = Math.max(1, Math.min(page - 2, totalPages - 4)) + i;
+            const p = Math.max(1, Math.min(safePage - 2, totalPages - 4)) + i;
             return (
               <button
                 key={p}
-                className={`${styles.pageBtn} ${p === page ? styles.pageBtnActive : ''}`}
-                onClick={() => setPage(p)}
+                className={`${styles.pageBtn} ${p === safePage ? styles.pageBtnActive : ''}`}
+                onClick={() => updateTable({ page: p })}
               >{p}</button>
             );
           })}
-          <button className={styles.pageBtn} onClick={() => setPage(p => p + 1)} disabled={page === totalPages}>›</button>
-          <button className={styles.pageBtn} onClick={() => setPage(totalPages)} disabled={page === totalPages}>»</button>
+          <button className={styles.pageBtn} onClick={() => updateTable({ page: safePage + 1 })} disabled={safePage === totalPages}>›</button>
+          <button className={styles.pageBtn} onClick={() => updateTable({ page: totalPages })} disabled={safePage === totalPages}>»</button>
         </div>
       </div>
     </div>

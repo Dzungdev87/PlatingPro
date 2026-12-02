@@ -83,7 +83,7 @@ export function getQuantityByModel(data, topN = 15) {
 }
 
 /**
- * Quantity by plating line/type.
+ * Quantity by line / coat type.
  * Returns [{ line, quantity, pct }]
  */
 export function getQuantityByLine(data) {
@@ -104,19 +104,31 @@ export function getQuantityByLine(data) {
 
 /**
  * NG breakdown by category.
+ * Aggregates dynamic NG keys from records, falling back to department categories.
  * Returns [{ key, label, count, pct }]
  */
-export function getNGSummary(data) {
+export function getNGSummary(data, categories = NG_CATEGORIES) {
   const totalQty = data.reduce((s, r) => s + r.quantity, 0);
-  return NG_CATEGORIES.map(cat => {
-    const count = data.reduce((s, r) => s + (r.ng[cat.key] || 0), 0);
-    return {
-      key: cat.key,
-      label: cat.label,
+  const labelMap = new Map();
+
+  if (data.length > 0) {
+    data.forEach(r => {
+      Object.entries(r.ng || {}).forEach(([label, val]) => {
+        labelMap.set(label, (labelMap.get(label) || 0) + (val || 0));
+      });
+    });
+  } else {
+    categories.forEach(cat => labelMap.set(cat.label, 0));
+  }
+
+  return Array.from(labelMap.entries())
+    .map(([label, count]) => ({
+      key: label,
+      label,
       count,
       pct: totalQty > 0 ? ((count / totalQty) * 100).toFixed(3) : '0.000',
-    };
-  }).sort((a, b) => b.count - a.count);
+    }))
+    .sort((a, b) => b.count - a.count);
 }
 
 /**

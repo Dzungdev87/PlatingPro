@@ -1,10 +1,11 @@
 'use client';
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import styles from './Dashboard.module.css';
-import { MONTHS, REFRESH_INTERVAL_MS } from '@/lib/sheetConfig';
+import { getDepartmentConfig, REFRESH_INTERVAL_MS } from '@/lib/sheetConfig';
 import {
   applyFilters, getKPIs, getQuantityByDayAndSupervisor,
-  getQuantityByModel, getQuantityByLine, getNGSummary, getUniqueModels,
+  getQuantityByModel, getQuantityByLine, getNGSummary,
+  getUniqueModels, getUniqueSupervisors,
 } from '@/lib/dataUtils';
 
 import FilterBar from './FilterBar';
@@ -15,30 +16,50 @@ import LineChart from './LineChart';
 import NGChart from './NGChart';
 import ProductionTable from './ProductionTable';
 
-// Default to current month or June 2026
-const defaultMonth = MONTHS[MONTHS.length - 1].gid;
+function createDefaultFilters(initialGid) {
+  return {
+    selectedMonth: initialGid,
+    supervisor: 'All',
+    lines: [],
+    dateFrom: 1,
+    dateTo: 31,
+    model: '',
+  };
+}
 
-const defaultFilters = {
-  selectedMonth: defaultMonth,
-  supervisor: 'All',
-  lines: [],
-  dateFrom: 1,
-  dateTo: 31,
-  model: '',
-};
+/**
+ * Independent state hook for a single department ('plating' | 'powder').
+ */
+export function useDepartmentState(dept, {
+  initialData = [],
+  initialGid,
+  initialMonths,
+  initialLoaded = false,
+  initialFetchedAt = null,
+} = {}) {
+  const config = getDepartmentConfig(dept);
+  const fallbackMonths = initialMonths && initialMonths.length > 0 ? initialMonths : config.fallbackMonths;
+  const startGid = initialGid || fallbackMonths[fallbackMonths.length - 1].gid;
 
-export default function Dashboard({ initialData = [], initialGid = defaultMonth, initialMonths = MONTHS }) {
-  const [months, setMonths]         = useState(initialMonths);
-  const [rawData, setRawData]       = useState(initialData);
-  const [loading, setLoading]       = useState(initialData.length === 0);
-  const [error, setError]           = useState(null);
-  const [lastUpdated, setLastUpdated] = useState(null);
-  const [refreshing, setRefreshing] = useState(false);
-  const [filters, setFilters]       = useState({ ...defaultFilters, selectedMonth: initialGid });
+  const [months, setMonths]           = useState(fallbackMonths);
+  const [rawData, setRawData]         = useState(initialData);
+  const [loading, setLoading]         = useState(!initialLoaded && initialData.length === 0);
+  const [error, setError]             = useState(null);
+  const [lastUpdated, setLastUpdated] = useState(() => (initialFetchedAt ? new Date(initialFetchedAt) : null));
+  const [refreshing, setRefreshing]   = useState(false);
+  const [filters, setFilters]         = useState(() => createDefaultFilters(startGid));
+  const [tableState, setTableState]   = useState({
+    search: '',
+    sortKey: 'no',
+    sortDir: 'asc',
+    page: 1,
+  });
+
+  const loadedGidRef = useRef(initialLoaded ? startGid : null);
 
   const fetchMonths = useCallback(async () => {
     try {
-      const res = await fetch('/api/months');
+      const res = await fetch(`/api/months?dept=${dept}`);
       if (res.ok) {
         const json = await res.json();
         if (json.months && Array.isArray(json.months) && json.months.length > 0) {
@@ -46,19 +67,20 @@ export default function Dashboard({ initialData = [], initialGid = defaultMonth,
         }
       }
     } catch (e) {
-      console.error('Failed to refresh months:', e);
+      console.error(`Failed to refresh months (${dept}):`, e);
     }
-  }, []);
+  }, [dept]);
 
   const fetchData = useCallback(async (gid, silent = false) => {
     if (!silent) setLoading(true);
     else setRefreshing(true);
     setError(null);
     try {
-      const res = await fetch(`/api/production?gid=${gid}`);
+      const res = await fetch(`/api/production?dept=${dept}&gid=${gid}`);
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Fetch failed');
       setRawData(json.data || []);
+      loadedGidRef.current = gid;
       setLastUpdated(new Date());
     } catch (e) {
       setError(e.message);
@@ -66,10 +88,12 @@ export default function Dashboard({ initialData = [], initialGid = defaultMonth,
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [dept]);
 
-  // Fetch when month changes
+  // Fetch when selectedMonth changes
   useEffect(() => {
+    if (loadedGidRef.current === filters.selectedMonth) return;
+    loadedGidRef.current = filters.selectedMonth;
     fetchData(filters.selectedMonth);
   }, [filters.selectedMonth, fetchData]);
 
@@ -82,11 +106,69 @@ export default function Dashboard({ initialData = [], initialGid = defaultMonth,
     return () => clearInterval(id);
   }, [filters.selectedMonth, fetchData, fetchMonths]);
 
-  const handleFilterChange = (patch) => {
+  const handleFilterChange = useCallback((patch) => {
     setFilters(prev => ({ ...prev, ...patch }));
-  };
+    setTableState(prev => ({ ...prev, page: 1 }));
+  }, []);
 
-  // Apply filters
+  const handleTableStateChange = useCallback((patch) => {
+    setTableState(prev => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleManualRefresh = useCallback(() => {
+    fetchMonths();
+    fetchData(filters.selectedMonth, true);
+  }, [fetchMonths, fetchData, filters.selectedMonth]);
+
+  return {
+    dept,
+    config,
+    months,
+    rawData,
+    loading,
+    error,
+    lastUpdated,
+    refreshing,
+    filters,
+    tableState,
+    handleFilterChange,
+    handleTableStateChange,
+    handleManualRefresh,
+  };
+}
+
+export default function Dashboard({
+  dept = 'plating',
+  state: externalState,
+  initialData = [],
+  initialGid,
+  initialMonths,
+  initialLoaded = false,
+}) {
+  // Allow standalone usage or controlled usage from DepartmentTabs
+  const internalState = useDepartmentState(dept, {
+    initialData,
+    initialGid,
+    initialMonths,
+    initialLoaded: externalState ? true : initialLoaded,
+  });
+
+  const activeState = externalState || internalState;
+  const {
+    config,
+    months,
+    rawData,
+    loading,
+    error,
+    lastUpdated,
+    refreshing,
+    filters,
+    tableState,
+    handleFilterChange,
+    handleTableStateChange,
+    handleManualRefresh,
+  } = activeState;
+
   const filteredData = useMemo(() => {
     const f = {
       supervisor: filters.supervisor,
@@ -102,15 +184,22 @@ export default function Dashboard({ initialData = [], initialGid = defaultMonth,
   const dailyData = useMemo(() => getQuantityByDayAndSupervisor(filteredData), [filteredData]);
   const modelData = useMemo(() => getQuantityByModel(filteredData, 15), [filteredData]);
   const lineData  = useMemo(() => getQuantityByLine(filteredData), [filteredData]);
-  const ngData    = useMemo(() => getNGSummary(filteredData), [filteredData]);
+  const ngData    = useMemo(() => getNGSummary(filteredData, config.ngCategories), [filteredData, config.ngCategories]);
   const allModels = useMemo(() => getUniqueModels(rawData), [rawData]);
 
-  const currentMonth = months.find(m => m.gid === filters.selectedMonth) || MONTHS.find(m => m.gid === filters.selectedMonth);
+  // Merge configured supervisors & lines with any dynamic ones discovered in rawData
+  const availableSupervisors = useMemo(() => {
+    const dataSups = getUniqueSupervisors(rawData);
+    return Array.from(new Set([...config.supervisors, ...dataSups]));
+  }, [config.supervisors, rawData]);
 
-  const handleManualRefresh = () => {
-    fetchMonths();
-    fetchData(filters.selectedMonth, true);
-  };
+  const availableLines = useMemo(() => {
+    const dataLines = Array.from(new Set(rawData.map(r => r.line).filter(Boolean)));
+    return Array.from(new Set([...config.lines, ...dataLines]));
+  }, [config.lines, rawData]);
+
+  const currentMonth = months.find(m => m.gid === filters.selectedMonth)
+    || config.fallbackMonths.find(m => m.gid === filters.selectedMonth);
 
   const handleDayClick   = (day)   => handleFilterChange({ dateFrom: day, dateTo: day });
   const handleModelClick = (model) => handleFilterChange({ model });
@@ -123,7 +212,7 @@ export default function Dashboard({ initialData = [], initialGid = defaultMonth,
       <div className={styles.dashboard}>
         <div className={styles.loadingBox}>
           <div className="spinner" />
-          <span>Loading production data…</span>
+          <span>Loading {config.shortLabel} production data…</span>
         </div>
       </div>
     );
@@ -134,16 +223,16 @@ export default function Dashboard({ initialData = [], initialGid = defaultMonth,
       {/* ── Header ── */}
       <div className={styles.header}>
         <div className={styles.headerLeft}>
-          <div className={styles.logo}>🏭</div>
+          <div className={`${styles.logo} ${dept === 'powder' ? styles.logoPowder : ''}`}>{config.icon}</div>
           <div className={styles.titleBlock}>
-            <h1 className={`${styles.title} gradient-text`}>Plating Production Control</h1>
-            <div className={styles.subtitle}>{currentMonth?.label} — Live Dashboard</div>
+            <h1 className={`${styles.title} gradient-text`}>{config.title}</h1>
+            <div className={styles.subtitle}>{currentMonth?.label || '—'} — Live Dashboard</div>
           </div>
         </div>
         <div className={styles.headerRight}>
           <div className={styles.liveInfo}>
             <span className="live-dot" />
-            <span>Updated: {formatTime(lastUpdated)}</span>
+            <span suppressHydrationWarning>Updated: {formatTime(lastUpdated)}</span>
           </div>
           <button
             className={styles.refreshBtn}
@@ -157,7 +246,15 @@ export default function Dashboard({ initialData = [], initialGid = defaultMonth,
       </div>
 
       {/* ── Filters ── */}
-      <FilterBar filters={filters} onFilterChange={handleFilterChange} models={allModels} months={months} />
+      <FilterBar
+        filters={filters}
+        onFilterChange={handleFilterChange}
+        models={allModels}
+        months={months}
+        supervisors={availableSupervisors}
+        availableLines={availableLines}
+        lineGroupLabel={config.filterLineLabel}
+      />
 
       {error && <div className={styles.errorBox}>⚠ {error}</div>}
 
@@ -196,11 +293,11 @@ export default function Dashboard({ initialData = [], initialGid = defaultMonth,
           </div>
         </div>
 
-        {/* Line distribution */}
+        {/* Line / Coat Type distribution */}
         <div className={`glass-card ${styles.chartCard}`}>
           <div className={styles.chartTitle}>
             <span className={styles.dot} style={{ background: 'var(--green)' }} />
-            Line (Plating Type) Distribution
+            {config.chartLineTitle}
             <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--text-muted)' }}>click to filter</span>
           </div>
           <div className={styles.chartBody}>
@@ -223,12 +320,17 @@ export default function Dashboard({ initialData = [], initialGid = defaultMonth,
       {/* ── Production Log Table ── */}
       <div className={`glass-card ${styles.tableCard}`}>
         <div className={styles.tableHeader}>
-          <h2 className={styles.tableTitle}>📋 Production Log</h2>
+          <h2 className={styles.tableTitle}>📋 {config.shortLabel} Production Log</h2>
           <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
             {filteredData.length} / {rawData.length} records shown
           </span>
         </div>
-        <ProductionTable data={filteredData} />
+        <ProductionTable
+          data={filteredData}
+          lineColLabel={config.tableLineLabel}
+          tableState={tableState}
+          onTableStateChange={handleTableStateChange}
+        />
       </div>
     </div>
   );

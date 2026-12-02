@@ -2,10 +2,17 @@
 import styles from './FilterBar.module.css';
 import { MONTHS, PLATING_LINES } from '@/lib/sheetConfig';
 
-const SUPERVISORS = ['All', 'Đức', 'Cường'];
-
-export default function FilterBar({ filters, onFilterChange, models = [], months = MONTHS }) {
+export default function FilterBar({
+  filters,
+  onFilterChange,
+  models = [],
+  months = MONTHS,
+  supervisors = ['Đức', 'Cường'],
+  availableLines = PLATING_LINES,
+  lineGroupLabel = 'Line',
+}) {
   const { selectedMonth, supervisor, lines, dateFrom, dateTo, model } = filters;
+  const supOptions = ['All', ...supervisors];
 
   const toggleLine = (line) => {
     const next = lines.includes(line)
@@ -44,7 +51,7 @@ export default function FilterBar({ filters, onFilterChange, models = [], months
       <div className={styles.group}>
         <span className={styles.groupLabel}>Supervisor</span>
         <div className={styles.supToggle}>
-          {SUPERVISORS.map(s => (
+          {supOptions.map(s => (
             <button
               key={s}
               className={`${styles.supBtn} ${supervisor === s ? styles.supBtnActive : ''}`}
@@ -56,11 +63,11 @@ export default function FilterBar({ filters, onFilterChange, models = [], months
         </div>
       </div>
 
-      {/* Line (Plating Type) */}
+      {/* Line / Coat Type */}
       <div className={styles.group}>
-        <span className={styles.groupLabel}>Line</span>
+        <span className={styles.groupLabel}>{lineGroupLabel}</span>
         <div className={styles.checkboxGroup}>
-          {PLATING_LINES.map(line => (
+          {availableLines.map(line => (
             <button
               key={line}
               className={`${styles.chip} ${lines.includes(line) ? styles.chipActive : ''}`}

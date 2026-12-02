@@ -4,8 +4,8 @@ import './globals.css';
 const inter = Inter({ subsets: ['latin', 'vietnamese'] });
 
 export const metadata = {
-  title: 'Plating Production Dashboard',
-  description: 'Live production quantity control dashboard for plating lines — monitor daily output by model, line, and supervisor.',
+  title: 'Production Control Dashboard — Plating & Powder',
+  description: 'Independent live production quantity & NG control dashboards for Plating and Powder departments.',
 };
 
 export default function RootLayout({ children }) {
